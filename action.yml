@@ -1,0 +1,53 @@
+name: "migguard"
+description: "Static analyzer that catches zero-downtime database migration hazards before production."
+author: "Nitin Deswal"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "SQL file or directory path(s) to analyze."
+    required: false
+    default: "."
+  dialect:
+    description: "SQL dialect (postgres or mysql)."
+    required: false
+    default: "postgres"
+  format:
+    description: "Output format (text, json, or sarif)."
+    required: false
+    default: "text"
+  ignore:
+    description: "Comma-separated rule IDs to ignore (e.g., MG005,MG006)."
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install migguard
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}"
+
+    - name: Run migguard check
+      shell: bash
+      env:
+        MIGGUARD_PATH: ${{ inputs.path }}
+        MIGGUARD_DIALECT: ${{ inputs.dialect }}
+        MIGGUARD_FORMAT: ${{ inputs.format }}
+        MIGGUARD_IGNORE: ${{ inputs.ignore }}
+      run: |
+        args=(--dialect "$MIGGUARD_DIALECT" --format "$MIGGUARD_FORMAT")
+        if [[ -n "$MIGGUARD_IGNORE" ]]; then
+          args+=(--ignore "$MIGGUARD_IGNORE")
+        fi
+        # Split MIGGUARD_PATH on whitespace to support one or more paths.
+        read -r -a target_paths <<< "$MIGGUARD_PATH"
+        migguard check "${target_paths[@]}" "${args[@]}"
