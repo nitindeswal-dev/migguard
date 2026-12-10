@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "migguard"
+version = "0.1.0"
+description = "Zero-downtime database migration static analyzer and GitHub Action"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Nitin Deswal", email = "nitindeswal7@gmail.com" },
+]
+keywords = ["database", "migrations", "sql", "static-analysis", "zero-downtime", "postgresql", "mysql"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Database",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+    "sqlglot>=25.0.0",
+    "typer>=0.12.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+migguard = "migguard.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["migguard"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
