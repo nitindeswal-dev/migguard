@@ -35,9 +35,15 @@ jobs:
           set +e
           migguard check examples/flyway
           flyway_exit=$?
+          migguard check examples/alembic
+          alembic_exit=$?
           set -e
           if [ "$flyway_exit" -ne 1 ]; then
             echo "Expected examples/flyway to exit 1, got $flyway_exit"
+            exit 1
+          fi
+          if [ "$alembic_exit" -ne 1 ]; then
+            echo "Expected examples/alembic to exit 1, got $alembic_exit"
             exit 1
           fi
           migguard check examples/raw_sql

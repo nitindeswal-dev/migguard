@@ -3,5 +3,5 @@
   description: Check database migrations for zero-downtime locking and destructive hazards.
   entry: migguard check
   language: python
-  types: [sql]
+  types_or: [sql, python]
   require_serial: false

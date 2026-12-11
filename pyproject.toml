@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "migguard"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-downtime database migration static analyzer and GitHub Action"
 readme = "README.md"
 license = { text = "MIT" }
