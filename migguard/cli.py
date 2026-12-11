@@ -10,6 +10,7 @@ import typer
 
 from migguard import __version__
 from migguard.config import FailOn, load_config
+from migguard.extractors import extract_alembic_file
 from migguard.formatters import OutputFormat, format_violations
 from migguard.models import ParsedStatement, Severity
 from migguard.parser import parse_file
@@ -53,8 +54,11 @@ def main(
     """Zero-downtime database migration static analyzer."""
 
 
-def _collect_sql_files(paths: list[Path]) -> list[Path]:
-    """Expand files and directories into a sorted, deduplicated list of .sql files."""
+_SKIP_PYTHON_FILENAMES: frozenset[str] = frozenset({"__init__.py", "env.py"})
+
+
+def _collect_migration_files(paths: list[Path]) -> list[Path]:
+    """Expand files and directories into a sorted list of .sql and Alembic .py files."""
     collected: list[Path] = []
     seen: set[Path] = set()
     cwd = Path.cwd()
@@ -64,11 +68,17 @@ def _collect_sql_files(paths: list[Path]) -> list[Path]:
             typer.echo(f"Error: path does not exist: {raw_path}", err=True)
             raise typer.Exit(code=2)
 
-        candidates = (
-            sorted(p for p in raw_path.rglob("*.sql") if p.is_file())
-            if raw_path.is_dir()
-            else [raw_path]
-        )
+        if raw_path.is_dir():
+            sql_files = [p for p in raw_path.rglob("*.sql") if p.is_file()]
+            py_files = [
+                p
+                for p in raw_path.rglob("*.py")
+                if p.is_file() and p.name not in _SKIP_PYTHON_FILENAMES
+            ]
+            candidates = sorted([*sql_files, *py_files])
+        else:
+            candidates = [raw_path]
+
         for candidate in candidates:
             resolved = candidate.resolve()
             if resolved in seen:
@@ -94,7 +104,9 @@ def _parse_ignore_option(ignore: str | None) -> set[str]:
 def check(
     paths: Annotated[
         list[Path],
-        typer.Argument(help="One or more SQL files or directories to analyze."),
+        typer.Argument(
+            help="One or more SQL/Alembic Python files or directories to analyze.",
+        ),
     ],
     dialect: Annotated[
         DialectOption | None,
@@ -128,7 +140,7 @@ def check(
         ),
     ] = None,
 ) -> None:
-    """Check SQL migration files for zero-downtime hazards."""
+    """Check SQL and Alembic Python migration files for zero-downtime hazards."""
     try:
         resolved_cfg = load_config(config_path=config)
     except ValueError as exc:
@@ -142,21 +154,24 @@ def check(
     )
     effective_fail_on = fail_on if fail_on is not None else resolved_cfg.fail_on
 
-    sql_files = _collect_sql_files(paths)
-    if not sql_files:
-        typer.echo("No .sql files found in the specified path(s).", err=True)
+    migration_files = _collect_migration_files(paths)
+    if not migration_files:
+        typer.echo("No migration files (.sql or .py) found in the specified path(s).", err=True)
         raise typer.Exit(code=0)
 
     statements: list[ParsedStatement] = []
-    for sql_file in sql_files:
-        statements.extend(parse_file(sql_file, dialect=effective_dialect))
+    for migration_file in migration_files:
+        if migration_file.suffix.lower() == ".py":
+            statements.extend(extract_alembic_file(migration_file, dialect=effective_dialect))
+        else:
+            statements.extend(parse_file(migration_file, dialect=effective_dialect))
 
     violations = registry.run(statements, ignore=effective_ignore)
     active_rules = registry.get_rules(ignore=effective_ignore, dialect=effective_dialect)
     rendered = format_violations(
         output_format=effective_format,
         violations=violations,
-        files_scanned=len(sql_files),
+        files_scanned=len(migration_files),
         rules=active_rules,
     )
     typer.echo(rendered)

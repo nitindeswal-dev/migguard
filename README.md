@@ -9,7 +9,8 @@ Database migrations fail silently in staging and take down production under real
 ## Supported Ecosystems
 
 - **Dialects:** PostgreSQL (`postgres`), MySQL (`mysql`)
-- **Migration Tools:** Raw SQL directories, Flyway (`V*__*.sql`), or any `.sql` file tree
+- **Migration Tools:** Raw SQL directories, Flyway (`V*__*.sql`), Alembic Python migrations (`.py` via Python `ast`), or any `.sql` file tree
+- **Integrations:** CLI, GitHub Actions, `pre-commit` hook, `.migguard.yml` / `pyproject.toml` config
 - **Output Formats:** Human-readable `text`, `json`, and `sarif` (v2.1.0 for GitHub Code Scanning)
 
 ## Quickstart
@@ -30,6 +31,40 @@ migguard check ./migrations --ignore MG005,MG006
 
 # Emit SARIF for GitHub Code Scanning
 migguard check ./migrations --format sarif > migguard.sarif
+
+# Analyze Python Alembic migrations
+migguard check ./alembic/versions
+
+# Only fail CI on ERROR-level hazards (allow WARNINGs)
+migguard check ./migrations --fail-on error
+```
+
+### Configuration (`.migguard.yml` or `pyproject.toml`)
+
+```yaml
+# .migguard.yml
+dialect: postgres
+fail_on: warning
+ignore:
+  - MG005
+```
+
+Or in `pyproject.toml`:
+
+```toml
+[tool.migguard]
+dialect = "postgres"
+fail_on = "warning"
+ignore = ["MG005"]
+```
+
+### `pre-commit` Hook
+
+```yaml
+- repo: https://github.com/nitindeswal-dev/migguard
+  rev: v0.1.1
+  hooks:
+    - id: migguard
 ```
 
 Exit codes: `0` when no active violations are found, `1` when violations are detected.
@@ -67,7 +102,7 @@ Found 5 error(s), 4 warning(s) across 1 file(s).
 Add `migguard` to your pull request workflow in 5 lines:
 
 ```yaml
-- uses: nitindeswal-dev/migguard@v0.1.0
+- uses: nitindeswal-dev/migguard@v0.1.1
   with:
     path: ./migrations
     dialect: postgres
@@ -91,7 +126,6 @@ Available inputs: `path` (default `.`), `dialect` (`postgres` or `mysql`), `form
 
 ## Roadmap (v0.2.0)
 
-- Alembic Python migration AST inspection
 - Flyway and Liquibase XML changelog support
 - `--fix` expand-and-contract migration generator
 - Full regression test suite
