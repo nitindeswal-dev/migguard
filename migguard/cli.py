@@ -9,8 +9,9 @@ from typing import Annotated
 import typer
 
 from migguard import __version__
+from migguard.config import FailOn, load_config
 from migguard.formatters import OutputFormat, format_violations
-from migguard.models import ParsedStatement
+from migguard.models import ParsedStatement, Severity
 from migguard.parser import parse_file
 from migguard.rules import registry
 
@@ -96,13 +97,13 @@ def check(
         typer.Argument(help="One or more SQL files or directories to analyze."),
     ],
     dialect: Annotated[
-        DialectOption,
-        typer.Option("--dialect", "-d", help="SQL dialect to parse."),
-    ] = DialectOption.POSTGRES,
+        DialectOption | None,
+        typer.Option("--dialect", "-d", help="SQL dialect to parse [default: postgres]."),
+    ] = None,
     output_format: Annotated[
-        OutputFormat,
-        typer.Option("--format", "-f", help="Output format."),
-    ] = OutputFormat.TEXT,
+        OutputFormat | None,
+        typer.Option("--format", "-f", help="Output format [default: text]."),
+    ] = None,
     ignore: Annotated[
         str | None,
         typer.Option(
@@ -111,27 +112,56 @@ def check(
             help="Comma-separated rule IDs to ignore (e.g., MG005,MG006).",
         ),
     ] = None,
+    fail_on: Annotated[
+        FailOn | None,
+        typer.Option(
+            "--fail-on",
+            help="Minimum severity to exit non-zero (error or warning) [default: warning].",
+        ),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            "-c",
+            help="Path to .migguard.yml or pyproject.toml config file.",
+        ),
+    ] = None,
 ) -> None:
     """Check SQL migration files for zero-downtime hazards."""
+    try:
+        resolved_cfg = load_config(config_path=config)
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    effective_dialect = dialect.value if dialect is not None else resolved_cfg.dialect
+    effective_format = output_format if output_format is not None else resolved_cfg.output_format
+    effective_ignore = (
+        _parse_ignore_option(ignore) if ignore is not None else set(resolved_cfg.ignore)
+    )
+    effective_fail_on = fail_on if fail_on is not None else resolved_cfg.fail_on
+
     sql_files = _collect_sql_files(paths)
     if not sql_files:
         typer.echo("No .sql files found in the specified path(s).", err=True)
         raise typer.Exit(code=0)
 
-    ignored_rules = _parse_ignore_option(ignore)
     statements: list[ParsedStatement] = []
     for sql_file in sql_files:
-        statements.extend(parse_file(sql_file, dialect=dialect.value))
+        statements.extend(parse_file(sql_file, dialect=effective_dialect))
 
-    violations = registry.run(statements, ignore=ignored_rules)
-    active_rules = registry.get_rules(ignore=ignored_rules, dialect=dialect.value)
+    violations = registry.run(statements, ignore=effective_ignore)
+    active_rules = registry.get_rules(ignore=effective_ignore, dialect=effective_dialect)
     rendered = format_violations(
-        output_format=output_format,
+        output_format=effective_format,
         violations=violations,
         files_scanned=len(sql_files),
         rules=active_rules,
     )
     typer.echo(rendered)
 
-    if violations:
+    has_errors = any(v.severity == Severity.ERROR for v in violations)
+    should_fail = has_errors if effective_fail_on == FailOn.ERROR else bool(violations)
+    if should_fail:
         raise typer.Exit(code=1)
